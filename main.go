@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -31,10 +32,19 @@ func main() {
 	// Get rid of the stupid golang metrics
 	prometheus.Unregister(collectors.NewGoCollector())
 
-	http.Handle("/metrics", promhttp.Handler())
-	if err := http.ListenAndServe(":9675", nil); err != nil {
-		panic(err)
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+
+	server := &http.Server{
+		Addr:              ":9675",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+
+	log.Fatal(server.ListenAndServe())
 }
 
 // DockerServices implements the Collector interface.
@@ -79,12 +89,14 @@ func (c DockerServices) Collect(ch chan<- prometheus.Metric) {
 
 	services, err := c.Client.ServiceList(context.Background(), client.ServiceListOptions{})
 	if err != nil {
-		panic(err)
+		ch <- prometheus.NewInvalidMetric(replicaCount, err)
+		return
 	}
 
 	tasks, err := c.Client.TaskList(context.Background(), client.TaskListOptions{})
 	if err != nil {
-		panic(err)
+		ch <- prometheus.NewInvalidMetric(taskCount, err)
+		return
 	}
 
 	for _, service := range services.Items {
