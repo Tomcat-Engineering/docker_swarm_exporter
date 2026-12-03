@@ -20,6 +20,12 @@ You can run the exporter as a container inside docker.  For this to work you hav
 
 A pre-built image is [available on Docker Hub](https://hub.docker.com/r/tomcatengineering/docker_swarm_exporter).
 
+## Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SCRAPE_TIMEOUT` | `10s` | Maximum total time allowed for both Docker API calls during a `/metrics` scrape. Uses [Go duration syntax](https://pkg.go.dev/time#ParseDuration) (e.g. `5s`, `1m`). |
+
 ## Metrics Exposed
 
 ### `swarm_service_tasks`
