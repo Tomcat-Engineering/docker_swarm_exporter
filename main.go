@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -32,14 +33,21 @@ func main() {
 		panic(err)
 	}
 
+	includeProcessMetrics, err := includeProcessMetricsFromEnv()
+	if err != nil {
+		panic(err)
+	}
+
 	coll := DockerServices{Client: dockerClient, scrapeTimeout: scrapeTimeout}
 	if err := prometheus.Register(&coll); err != nil {
 		panic(err)
 	}
 
-	// Drop default Go/process collectors; we only want swarm_* metrics.
+	// Drop default Go metrics; process metrics are opt-in.
 	prometheus.Unregister(collectors.NewGoCollector())
-	prometheus.Unregister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	if !includeProcessMetrics {
+		prometheus.Unregister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
@@ -70,6 +78,14 @@ func scrapeTimeoutFromEnv() (time.Duration, error) {
 		return defaultScrapeTimeout, nil
 	}
 	return time.ParseDuration(raw)
+}
+
+func includeProcessMetricsFromEnv() (bool, error) {
+	raw := os.Getenv("INCLUDE_PROCESS_METRICS")
+	if raw == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(raw)
 }
 
 var (

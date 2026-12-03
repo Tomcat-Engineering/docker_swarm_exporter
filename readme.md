@@ -22,9 +22,12 @@ A pre-built image is [available on Docker Hub](https://hub.docker.com/r/tomcaten
 
 ## Configuration
 
+This is done by setting environment variables:
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SCRAPE_TIMEOUT` | `10s` | Maximum total time allowed for both Docker API calls during a `/metrics` scrape. Uses [Go duration syntax](https://pkg.go.dev/time#ParseDuration) (e.g. `5s`, `1m`). |
+| `INCLUDE_PROCESS_METRICS` | `false` | Include Prometheus `process_*` metrics relating to the exporter process itself. Parsed with [`strconv.ParseBool`](https://pkg.go.dev/strconv#ParseBool) (`1`/`0`, `true`/`false`, etc.). |
 
 ## Metrics Exposed
 
@@ -81,3 +84,11 @@ By giving this daemon access to your docker socket, you are effectively giving i
 If you don't trust this daemon, you could filter its connection to docker through a proxy like the [tecnativa/docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy).  You can configure that proxy to only allow the required access (read-only access to Service and Task APIs).  An [example docker compose file](./docker-compose-via-proxy.yml) shows this set up.
 
 However, choosing this option means that you are now giving docker root access to the proxy daemon instead!  The proxy image is larger and more complicated (though arguably better maintained) than the 150 lines of Go code in this daemon.  Up to you.
+
+## Breaking Changes
+
+In December 2026 there were a couple of changes that are technically "breaking" though hopefully they are unlikely to actually break anything:
+
+1. Scrapes now time out after 10 seconds by default rather than waiting forever.  Hopefully Docker will respond a lot faster than this!  You can adjust using the `SCRAPE_TIMEOUT` environment variable.
+
+2. The output no longer includes the `process_*` metrics relating to the exporter process itself.  You can get the old behaviour by setting `INCLUDE_PROCESS_METRICS=true`.
