@@ -24,8 +24,8 @@ fi
 
 echo "** Building version ${VERSION}"
 
-# Build the binary
-GOOS=linux GOARCH=amd64 go build
+# Build a static binary (required for FROM scratch)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build
 
 # Build the docker image
 docker build -t "tomcatengineering/docker_swarm_exporter:${VERSION}" .
