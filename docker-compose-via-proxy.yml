@@ -1,0 +1,41 @@
+version: "3.7"
+services:
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      # Deny everything by default; allow only what the exporter needs
+      CONTAINERS: 0
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      EXEC: 0
+      SERVICES: 1
+      TASKS: 1
+      NODES: 0
+      SECRETS: 0
+      CONFIGS: 0
+      SWARM: 0
+      POST: 0
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - internal
+
+  prometheus_exporter:
+    image: tomcatengineering/docker_swarm_exporter
+    environment:
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+    ports:
+      - "9675:9675/tcp"
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: overlay
