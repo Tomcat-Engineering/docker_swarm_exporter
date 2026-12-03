@@ -29,8 +29,9 @@ func main() {
 		panic(err)
 	}
 
-	// Get rid of the stupid golang metrics
+	// Drop default Go/process collectors; we only want swarm_* metrics.
 	prometheus.Unregister(collectors.NewGoCollector())
+	prometheus.Unregister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
