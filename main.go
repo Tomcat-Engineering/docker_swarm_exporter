@@ -10,18 +10,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
-	dockerClient, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	dockerClient, err := client.New(client.FromEnv)
 	if err != nil {
 		panic(err)
 	}
+	defer dockerClient.Close()
 
 	coll := DockerServices{Client: dockerClient}
 	if err := prometheus.Register(&coll); err != nil {
@@ -77,17 +77,17 @@ func (c DockerServices) Describe(ch chan<- *prometheus.Desc) {
 // Collect scrapes the container information from Docker.
 func (c DockerServices) Collect(ch chan<- prometheus.Metric) {
 
-	services, err := c.Client.ServiceList(context.Background(), types.ServiceListOptions{})
+	services, err := c.Client.ServiceList(context.Background(), client.ServiceListOptions{})
 	if err != nil {
 		panic(err)
 	}
 
-	tasks, err := c.Client.TaskList(context.Background(), types.TaskListOptions{})
+	tasks, err := c.Client.TaskList(context.Background(), client.TaskListOptions{})
 	if err != nil {
 		panic(err)
 	}
 
-	for _, service := range services {
+	for _, service := range services.Items {
 		if service.Spec.Mode.Replicated != nil {
 			ch <- prometheus.MustNewConstMetric(
 				replicaCount,
@@ -100,7 +100,7 @@ func (c DockerServices) Collect(ch chan<- prometheus.Metric) {
 		taskStates := make(map[string]int)
 		taskStates["running"] = 0 // Should really do this for all potential states (https://github.com/moby/moby/blob/v1.13.1/api/types/swarm/task.go)
 		var lastTaskStatusChange time.Time
-		for _, task := range tasks {
+		for _, task := range tasks.Items {
 			if task.ServiceID == service.ID {
 				taskStates[string(task.Status.State)] += 1
 				if task.Status.Timestamp.After(lastTaskStatusChange) {
@@ -119,13 +119,18 @@ func (c DockerServices) Collect(ch chan<- prometheus.Metric) {
 			)
 		}
 
+		image := ""
+		if service.Spec.TaskTemplate.ContainerSpec != nil {
+			image = service.Spec.TaskTemplate.ContainerSpec.Image
+		}
+
 		// See https://www.robustperception.io/exposing-the-software-version-to-prometheus
 		ch <- prometheus.MustNewConstMetric(
 			imageVersion,
 			prometheus.GaugeValue,
 			1,
 			service.Spec.Annotations.Name,
-			string(service.Spec.TaskTemplate.ContainerSpec.Image),
+			image,
 		)
 
 		ch <- prometheus.MustNewConstMetric(
