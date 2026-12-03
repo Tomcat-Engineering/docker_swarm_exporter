@@ -6,4 +6,8 @@ services:
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
     ports:
+      # This config exposes the port to everyone - in production
+      # do something more secure.  If you are scraping from within the
+      # same docker network, you don't need this bit of config at all, just
+      # target the service name like "http://prometheus_exporter:9675".
       - "9675:9675/tcp"

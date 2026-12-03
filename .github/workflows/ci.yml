@@ -25,8 +25,11 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Vulnerability check
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
       - name: Build static binary
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o docker_swarm_exporter .
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o docker_swarm_exporter .
 
       - name: Build Docker image
         run: docker build -t docker_swarm_exporter:ci .

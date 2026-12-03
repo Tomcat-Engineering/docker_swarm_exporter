@@ -7,7 +7,10 @@ package main
 
 import (
 	"context"
+	"log"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -16,6 +19,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+const defaultScrapeTimeout = 10 * time.Second
+
 func main() {
 	dockerClient, err := client.New(client.FromEnv)
 	if err != nil {
@@ -23,26 +28,65 @@ func main() {
 	}
 	defer dockerClient.Close()
 
-	coll := DockerServices{Client: dockerClient}
+	scrapeTimeout, err := scrapeTimeoutFromEnv()
+	if err != nil {
+		panic(err)
+	}
+
+	includeProcessMetrics, err := includeProcessMetricsFromEnv()
+	if err != nil {
+		panic(err)
+	}
+
+	coll := DockerServices{Client: dockerClient, scrapeTimeout: scrapeTimeout}
 	if err := prometheus.Register(&coll); err != nil {
 		panic(err)
 	}
 
-	// Get rid of the stupid golang metrics
+	// Drop default Go metrics; process metrics are opt-in.
 	prometheus.Unregister(collectors.NewGoCollector())
-
-	http.Handle("/metrics", promhttp.Handler())
-	if err := http.ListenAndServe(":9675", nil); err != nil {
-		panic(err)
+	if !includeProcessMetrics {
+		prometheus.Unregister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	}
+
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+
+	server := &http.Server{
+		Addr:              ":9675",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	log.Fatal(server.ListenAndServe())
 }
 
 // DockerServices implements the Collector interface.
 type DockerServices struct {
 	*client.Client
+	scrapeTimeout time.Duration
 }
 
 var _ prometheus.Collector = (*DockerServices)(nil)
+
+func scrapeTimeoutFromEnv() (time.Duration, error) {
+	raw := os.Getenv("SCRAPE_TIMEOUT")
+	if raw == "" {
+		return defaultScrapeTimeout, nil
+	}
+	return time.ParseDuration(raw)
+}
+
+func includeProcessMetricsFromEnv() (bool, error) {
+	raw := os.Getenv("INCLUDE_PROCESS_METRICS")
+	if raw == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(raw)
+}
 
 var (
 	replicaCount = prometheus.NewDesc(
@@ -76,15 +120,19 @@ func (c DockerServices) Describe(ch chan<- *prometheus.Desc) {
 
 // Collect scrapes the container information from Docker.
 func (c DockerServices) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.scrapeTimeout)
+	defer cancel()
 
-	services, err := c.Client.ServiceList(context.Background(), client.ServiceListOptions{})
+	services, err := c.Client.ServiceList(ctx, client.ServiceListOptions{})
 	if err != nil {
-		panic(err)
+		ch <- prometheus.NewInvalidMetric(replicaCount, err)
+		return
 	}
 
-	tasks, err := c.Client.TaskList(context.Background(), client.TaskListOptions{})
+	tasks, err := c.Client.TaskList(ctx, client.TaskListOptions{})
 	if err != nil {
-		panic(err)
+		ch <- prometheus.NewInvalidMetric(taskCount, err)
+		return
 	}
 
 	for _, service := range services.Items {
